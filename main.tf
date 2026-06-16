@@ -1,0 +1,198 @@
+# Azure Landing Zone — platform landing zone deployment
+# Uses: terraform-azurerm-caf-enterprise-scale module
+# Covers: Management Groups, Policies, Roles, Management, Connectivity, Identity
+
+module "enterprise_scale" {
+  source  = "Azure/caf-enterprise-scale/azurerm"
+  version = "~> 6.0"
+
+  providers = {
+    azurerm              = azurerm
+    azurerm.connectivity = azurerm.connectivity
+    azurerm.management   = azurerm.management
+  }
+
+  # ── Root Management Group ──────────────────────────────────────────────────
+  root_parent_id   = var.tenant_id
+  root_id          = var.root_id
+  root_name        = var.root_name
+  default_location = var.primary_location
+
+  # ── Core Landing Zones (MG hierarchy + policies + roles) ──────────────────
+  deploy_core_landing_zones   = true
+  deploy_corp_landing_zones   = true
+  deploy_online_landing_zones = true
+  deploy_sap_landing_zones    = false
+  deploy_demo_landing_zones   = false
+
+  # ── Subscription assignments to platform MGs ──────────────────────────────
+  subscription_id_management   = var.subscription_id_management
+  subscription_id_connectivity = var.subscription_id_connectivity
+  subscription_id_identity     = var.subscription_id_identity
+
+  # ── Management Resources ───────────────────────────────────────────────────
+  deploy_management_resources    = true
+  deploy_diagnostics_for_mg      = true
+  configure_management_resources = {
+    settings = {
+      log_analytics = {
+        enabled = true
+        config = {
+          retention_in_days                      = var.log_retention_in_days
+          enable_monitoring_for_vm               = true
+          enable_monitoring_for_vmss             = true
+          enable_sentinel                        = true
+          enable_change_tracking                 = true
+          enable_solution_for_vm_insights        = true
+          enable_solution_for_container_insights = true
+        }
+      }
+      security_center = {
+        enabled = true
+        config = {
+          email_security_contact                                = var.email_security_contact
+          enable_defender_for_app_services                      = true
+          enable_defender_for_arm                               = true
+          enable_defender_for_containers                        = true
+          enable_defender_for_cosmosdbs                         = true
+          enable_defender_for_cspm                              = true
+          enable_defender_for_key_vault                         = true
+          enable_defender_for_oss_databases                     = true
+          enable_defender_for_servers                           = true
+          enable_defender_for_servers_vulnerability_assessments = true
+          enable_defender_for_sql_servers                       = true
+          enable_defender_for_sql_server_vms                    = true
+          enable_defender_for_storage                           = true
+        }
+      }
+    }
+    location = var.primary_location
+    tags     = var.tags
+  }
+
+  # ── Identity Resources ─────────────────────────────────────────────────────
+  deploy_identity_resources    = true
+  configure_identity_resources = {
+    settings = {
+      identity = {
+        enabled = true
+        config = {
+          enable_deny_public_ip             = true
+          enable_deny_rdp_from_internet     = true
+          enable_deny_subnet_without_nsg    = true
+          enable_deploy_azure_backup_on_vms = true
+        }
+      }
+    }
+  }
+
+  # ── Connectivity Resources — Hub & Spoke ───────────────────────────────────
+  deploy_connectivity_resources    = true
+  configure_connectivity_resources = {
+    settings = {
+      hub_networks = [
+        # Primary Hub — UK South
+        {
+          enabled = true
+          config = {
+            address_space                = var.hub_network_address_space
+            location                     = var.primary_location
+            link_to_ddos_protection_plan = var.enable_ddos_protection
+            dns_servers                  = []
+            subnets                      = []
+
+            virtual_network_gateway = {
+              enabled = true
+              config = {
+                address_prefix           = var.gateway_subnet_address_prefix
+                gateway_sku_expressroute = "ErGw1AZ"
+                gateway_sku_vpn          = "VpnGw2AZ"
+              }
+            }
+
+            azure_firewall = {
+              enabled = true
+              config = {
+                address_prefix           = var.firewall_subnet_address_prefix
+                enable_dns_proxy         = true
+                sku_tier                 = "Standard"
+                threat_intelligence_mode = "Deny"
+                availability_zones = {
+                  zone_1 = true
+                  zone_2 = true
+                  zone_3 = true
+                }
+              }
+            }
+
+            enable_outbound_virtual_network_peering = true
+            spoke_virtual_network_resource_ids = [
+              # Add spoke VNet resource IDs here, e.g.:
+              # "/subscriptions/<subscription-id>/resourceGroups/<rg>/providers/Microsoft.Network/virtualNetworks/<vnet-name>",
+            ]
+          }
+        },
+        # Secondary Hub — UK West
+        {
+          enabled = true
+          config = {
+            address_space                = var.hub_network_address_space_secondary
+            location                     = var.secondary_location
+            link_to_ddos_protection_plan = false
+            dns_servers                  = []
+            subnets                      = []
+
+            virtual_network_gateway = {
+              enabled = true
+              config = {
+                address_prefix           = var.gateway_subnet_address_prefix_secondary
+                gateway_sku_expressroute = ""
+                gateway_sku_vpn          = "VpnGw1AZ"
+              }
+            }
+
+            azure_firewall = {
+              enabled = true
+              config = {
+                address_prefix           = var.firewall_subnet_address_prefix_secondary
+                enable_dns_proxy         = true
+                sku_tier                 = "Standard"
+                threat_intelligence_mode = "Deny"
+                availability_zones = {
+                  zone_1 = true
+                  zone_2 = true
+                  zone_3 = false
+                }
+              }
+            }
+
+            enable_outbound_virtual_network_peering = true
+            spoke_virtual_network_resource_ids      = []
+          }
+        }
+      ]
+
+      # Private DNS zones — deployed into Connectivity subscription
+      dns = {
+        enabled = true
+        config = {
+          location = var.primary_location
+          enable_private_dns_zone_virtual_network_link_on_hubs   = true
+          enable_private_dns_zone_virtual_network_link_on_spokes = true
+          public_dns_zones                                        = []
+          private_dns_zones                                       = []
+          is_private_dns_zone_replica                             = false
+        }
+      }
+
+      ddos_protection_plan = {
+        enabled = var.enable_ddos_protection
+        config = {
+          location = var.primary_location
+        }
+      }
+    }
+    location = var.primary_location
+    tags     = var.tags
+  }
+}
