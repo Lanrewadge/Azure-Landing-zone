@@ -1,6 +1,6 @@
-# Azure Landing Zone — platform landing zone deployment
-# Uses: terraform-azurerm-caf-enterprise-scale module
-# Covers: Management Groups, Policies, Roles, Management, Connectivity, Identity
+# Azure Landing Zone — root deployment
+# Wires together: platform (CAF), governance, security, identity, bastion
+# Workload modules (corp, online, sandbox, etc.) are called separately per landing zone subscription.
 
 module "enterprise_scale" {
   source  = "Azure/caf-enterprise-scale/azurerm"
@@ -126,10 +126,9 @@ module "enterprise_scale" {
             }
 
             enable_outbound_virtual_network_peering = true
-            spoke_virtual_network_resource_ids = [
-              # Add spoke VNet resource IDs here, e.g.:
-              # "/subscriptions/<subscription-id>/resourceGroups/<rg>/providers/Microsoft.Network/virtualNetworks/<vnet-name>",
-            ]
+            # Spoke VNet IDs are added here as workload landing zones are provisioned.
+            # Pass module.corp.vnet_id, module.online.vnet_id etc. once those modules are called.
+            spoke_virtual_network_resource_ids = []
           }
         },
         # Secondary Hub — UK West
@@ -172,7 +171,6 @@ module "enterprise_scale" {
         }
       ]
 
-      # Private DNS zones — deployed into Connectivity subscription
       dns = {
         enabled = true
         config = {
@@ -196,3 +194,66 @@ module "enterprise_scale" {
     tags     = var.tags
   }
 }
+
+# ── Governance — custom policies, initiatives, and RBAC roles ─────────────────
+module "governance" {
+  source = "./modules/governance"
+
+  root_management_group_id   = "/providers/Microsoft.Management/managementGroups/${var.root_id}"
+  root_management_group_name = var.root_id
+  allowed_locations          = [var.primary_location, var.secondary_location]
+  tags                       = local.common_tags
+
+  depends_on = [module.enterprise_scale]
+}
+
+# ── Security — Sentinel, Defender, Update Manager ────────────────────────────
+module "security" {
+  source = "./modules/security"
+
+  providers = { azurerm = azurerm.security }
+
+  subscription_id        = local.effective_security_subscription_id
+  location               = var.primary_location
+  security_contact_email = var.email_security_contact
+  security_alert_emails  = [var.email_security_contact]
+  tags                   = local.common_tags
+
+  depends_on = [module.enterprise_scale]
+}
+
+# ── Bastion — secure RDP/SSH access to VMs in the hub ────────────────────────
+# Uncomment and fill in hub VNet details once the platform module has deployed.
+#
+# module "bastion" {
+#   source = "./modules/bastion"
+#
+#   providers = { azurerm = azurerm.connectivity }
+#
+#   location                     = var.primary_location
+#   environment                  = "prod"
+#   hub_vnet_name                = "<hub-vnet-name>"
+#   hub_vnet_resource_group_name = "<hub-vnet-rg>"
+#   bastion_subnet_prefix        = var.bastion_subnet_address_prefix
+#   log_analytics_workspace_id   = module.security.security_log_analytics_workspace_id
+#   tags                         = local.common_tags
+#
+#   depends_on = [module.enterprise_scale]
+# }
+
+# ── Connectivity extras — ExpressRoute, VPN S2S, Front Door ──────────────────
+# Uncomment when connectivity resources are needed beyond the hub managed by CAF.
+#
+# module "connectivity" {
+#   source = "./modules/connectivity"
+#
+#   providers = { azurerm = azurerm.connectivity }
+#
+#   location                         = var.primary_location
+#   connectivity_resource_group_name = "<connectivity-rg-name>"
+#   deploy_expressroute              = false
+#   deploy_front_door                = false
+#   tags                             = local.common_tags
+#
+#   depends_on = [module.enterprise_scale]
+# }

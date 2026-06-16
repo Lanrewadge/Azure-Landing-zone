@@ -42,6 +42,12 @@ variable "subscription_id_identity" {
   description = "Subscription ID for the Identity platform landing zone."
 }
 
+variable "subscription_id_security" {
+  type        = string
+  default     = ""
+  description = "Subscription ID for the Security platform landing zone. Leave empty to deploy security resources into the Management subscription."
+}
+
 variable "email_security_contact" {
   type        = string
   description = "Email address for Microsoft Defender for Cloud security alerts."

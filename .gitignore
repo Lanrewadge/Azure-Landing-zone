@@ -1,0 +1,50 @@
+# Terraform state — never commit real state to git
+*.tfstate
+*.tfstate.backup
+*.tfstate.*.backup
+
+# Terraform plan output — may contain secrets
+*.tfplan
+*.tfplan.json
+
+# Terraform working directory
+.terraform/
+.terraform.tfstate
+
+# Crash logs
+crash.log
+crash.*.log
+
+# Override files — local developer overrides, not for sharing
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# Terraform CLI config
+.terraformrc
+terraform.rc
+
+# Variable files with real values — use terraform.tfvars.example as the template
+# Uncomment the line below if you store real values in terraform.tfvars locally
+# terraform.tfvars
+
+# Environment-specific tfvars with real values
+environments/*/terraform.tfvars
+
+# Sensitive output files
+*.pem
+*.key
+*.p12
+*.pfx
+
+# OS and editor noise
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/settings.json
+*.swp
+*.swo
+
+# Lock file — KEEP this committed so all team members use the same provider versions
+# .terraform.lock.hcl
